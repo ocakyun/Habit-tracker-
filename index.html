@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Circular Habit Tracker</title>
+  <style>
+    @import url('https://googleapis.com');
+
+    :root {
+      --bg-color: #191919;
+      --ring-stroke: #5a5a5a;
+      --accent-color: #e5a967;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+    }
+
+    body {
+      background-color: var(--bg-color);
+      color: #ffffff;
+      font-family: 'Inter', sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      overflow: hidden;
+    }
+
+    .tracker-wrapper {
+      position: relative;
+      width: 310px;
+      height: 310px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    svg {
+      width: 100%;
+      height: 100%;
+      overflow: visible;
+    }
+
+    .segment {
+      fill: transparent;
+      stroke: var(--ring-stroke);
+      stroke-width: 1.2;
+      cursor: pointer;
+      transition: fill 0.2s ease;
+    }
+
+    .segment.active {
+      fill: var(--accent-color);
+    }
+
+    .day-label {
+      fill: #d3d3d3;
+      font-family: 'Caveat', cursive;
+      font-size: 13px;
+      text-anchor: middle;
+      dominant-baseline: central;
+      pointer-events: none;
+    }
+
+    .center-content {
+      position: absolute;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      width: 160px;
+      height: 160px;
+      pointer-events: none;
+    }
+
+    .habit-title {
+      font-family: 'Caveat', cursive;
+      font-size: 22px;
+      color: var(--accent-color);
+      margin-bottom: 4px;
+      pointer-events: auto;
+      cursor: text;
+      outline: none;
+    }
+
+    .gear-btn {
+      background: none;
+      border: none;
+      color: #6e6e6e;
+      font-size: 14px;
+      cursor: pointer;
+      pointer-events: auto;
+      margin-bottom: 6px;
+    }
+
+    .emoji-display {
+      font-size: 44px;
+      line-height: 1;
+      margin: 4px 0 10px 0;
+      pointer-events: auto;
+      cursor: pointer;
+    }
+
+    .counter {
+      font-size: 11px;
+      font-weight: 600;
+      color: #8f9bb3;
+      margin-bottom: 2px;
+    }
+
+    .month-title {
+      font-family: 'Caveat', cursive;
+      font-size: 18px;
+      color: #e0e0e0;
+      pointer-events: auto;
+      cursor: text;
+      outline: none;
+    }
+
+    .color-palette {
+      display: flex;
+      gap: 10px;
+      margin-top: 20px;
+      align-items: center;
+    }
+
+    .color-dot {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      cursor: pointer;
+      transition: transform 0.15s;
+    }
+
+    .color-dot.selected {
+      transform: scale(1.2);
+      box-shadow: 0 0 0 2px var(--bg-color), 0 0 0 3.5px var(--accent-color);
+    }
+
+    .reset-btn {
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      border: 1px dashed #6e6e6e;
+      background: none;
+      color: #9b9a97;
+      font-size: 9px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="tracker-wrapper">
+    <svg id="wheel" viewBox="0 0 340 340"></svg>
+
+    <div class="center-content">
+      <div id="habitTitle" class="habit-title" contenteditable="true" spellcheck="false">Water</div>
+      <button class="gear-btn" id="emojiBtn">⚙️</button>
+      <div id="emojiDisplay" class="emoji-display">😄</div>
+      <div id="counterText" class="counter">0/31 days</div>
+      <div id="monthTitle" class="month-title" contenteditable="true" spellcheck="false">January</div>
+    </div>
+  </div>
+
+  <div class="color-palette" id="palette"></div>
+
+  <script>
+    const totalDays = 31;
+    const cx = 170, cy = 170;
+    const innerR = 96;
+    const outerR = 132;
+    const textR = 147;
+    const svgNS = "http://w3.org";
+
+    const colors = ['#e5a967', '#897ec2', '#d9d9d9', '#9ab0d6', '#d9a7b8', '#6e4e75'];
+    const emojis = ['😄', '💧', '📚', '🏃', '🧘', '✨', '💪', '🌿'];
+
+    let state = JSON.parse(localStorage.getItem('notionCircleHabit')) || {
+      days: Array(totalDays).fill(false),
+      title: 'Water',
+      month: 'January',
+      color: colors[0],
+      emojiIndex: 0
+    };
+
+    const svg = document.getElementById('wheel');
+    const counterText = document.getElementById('counterText');
+    const habitTitle = document.getElementById('habitTitle');
+    const monthTitle = document.getElementById('monthTitle');
+    const emojiDisplay = document.getElementById('emojiDisplay');
+    const palette = document.getElementById('palette');
+
+    function saveState() {
+      localStorage.setItem('notionCircleHabit', JSON.stringify(state));
+    }
+
+    function applyTheme() {
+      document.documentElement.style.setProperty('--accent-color', state.color);
+      habitTitle.textContent = state.title;
+      monthTitle.textContent = state.month;
+      emojiDisplay.textContent = emojis[state.emojiIndex];
+      updateCounter();
+    }
+
+    function updateCounter() {
+      const completed = state.days.filter(Boolean).length;
+      counterText.textContent = `${completed}/${totalDays} days`;
+    }
+
+    function polarToCartesian(centerX, centerY, radius, angleInDegrees) {
+      const angleInRadians = (angleInDegrees - 90) * Math.PI / 180.0;
+      return {
+        x: centerX + (radius * Math.cos(angleInRadians)),
+        y: centerY + (radius * Math.sin(angleInRadians))
+      };
+    }
+
+    function createSegmentPath(startAngle, endAngle) {
+      const startOuter = polarToCartesian(cx, cy, outerR, endAngle);
+      const endOuter = polarToCartesian(cx, cy, outerR, startAngle);
+      const startInner = polarToCartesian(cx, cy, innerR, endAngle);
+      const endInner = polarToCartesian(cx, cy, innerR, startAngle);
+
+      return [
+        "M", startOuter.x, startOuter.y,
+        "A", outerR, outerR, 0, 0, 0, endOuter.x, endOuter.y,
+        "L", endInner.x, endInner.y,
+        "A", innerR, innerR, 0, 0, 1, startInner.x, startInner.y,
+        "Z"
+      ].join(" ");
+    }
+
+    function renderWheel() {
+      svg.innerHTML = '';
+      const angleStep = 360 / totalDays;
+
+      for (let i = 0; i < totalDays; i++) {
+        const startAngle = i * angleStep;
+        const endAngle = (i + 1) * angleStep;
+        const midAngle = startAngle + (angleStep / 2);
+
+        const path = document.createElementNS(svgNS, "path");
+        path.setAttribute("d", createSegmentPath(startAngle, endAngle));
+        path.classList.add("segment");
+        if (state.days[i]) path.classList.add("active");
+
+        path.addEventListener("click", () => {
+          state.days[i] = !state.days[i];
+          path.classList.toggle("active");
+          updateCounter();
+          saveState();
+        });
+
+        svg.appendChild(path);
+
+        const labelPos = polarToCartesian(cx, cy, textR, midAngle);
+        const text = document.createElementNS(svgNS, "text");
+        text.setAttribute("x", labelPos.x);
+        text.setAttribute("y", labelPos.y);
+        text.classList.add("day-label");
+        text.textContent = i + 1;
+
+        svg.appendChild(text);
+      }
+    }
+
+    function renderPalette() {
+      palette.innerHTML = '';
+      colors.forEach(c => {
+        const dot = document.createElement('div');
+        dot.className = 'color-dot' + (state.color === c ? ' selected' : '');
+        dot.style.backgroundColor = c;
+        dot.addEventListener('click', () => {
+          state.color = c;
+          saveState();
+          applyTheme();
+          renderPalette();
+        });
+        palette.appendChild(dot);
+      });
+
+      const resetBtn = document.createElement('button');
+      resetBtn.className = 'reset-btn';
+      resetBtn.textContent = '✕';
+      resetBtn.addEventListener('click', () => {
+        state.days = Array(totalDays).fill(false);
+        saveState();
+        renderWheel();
+        updateCounter();
+      });
+      palette.appendChild(resetBtn);
+    }
+
+    habitTitle.addEventListener('input', () => {
+      state.title = habitTitle.textContent;
+      saveState();
+    });
+
+    monthTitle.addEventListener('input', () => {
+      state.month = monthTitle.textContent;
+      saveState();
+    });
+
+    function cycleEmoji() {
+      state.emojiIndex = (state.emojiIndex + 1) % emojis.length;
+      emojiDisplay.textContent = emojis[state.emojiIndex];
+      saveState();
+    }
+
+    emojiDisplay.addEventListener('click', cycleEmoji);
+    document.getElementById('emojiBtn').addEventListener('click', cycleEmoji);
+
+    applyTheme();
+    renderWheel();
+    renderPalette();
+  </script>
+</body>
+</html>
